@@ -1,0 +1,121 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String    @id @default(cuid())
+  openId      String?   @unique
+  googleId    String?   @unique
+  nickname    String?
+  avatar      String?
+  isAnonymous Boolean  @default(false)
+  guestId     String?   @unique
+  createdAt   DateTime  @default(now())
+
+  createdRooms GameRoom[]    @relation("RoomCreator")
+  roomMembers  RoomMember[]
+  answers      Answer[]
+  truthAnswers TruthAnswer[]
+  sentWhispers Whisper[]     @relation("WhisperSender")
+  receivedWhispers Whisper[] @relation("WhisperReceiver")
+}
+
+model GameRoom {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  creatorId       String
+  questionBankId  String
+  questionIds     Json?    // 本局选中的题目 ID 列表（按顺序），null 表示用题库全部（兼容老数据）
+  mode            String   // tacit | truth
+  status          String   @default("waiting") // waiting | playing | finished
+  createdAt       DateTime @default(now())
+
+  creator     User         @relation("RoomCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  questionBank QuestionBank @relation(fields: [questionBankId], references: [id], onDelete: Restrict)
+  members     RoomMember[]
+  answers     Answer[]
+  whispers    Whisper[]
+}
+
+model RoomMember {
+  roomId   String
+  userId   String
+  joinedAt DateTime @default(now())
+
+  room GameRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, userId])
+}
+
+model QuestionBank {
+  id        String   @id @default(cuid())
+  name      String
+  type      String   // tacit_room | tacit_link | truth
+  createdAt DateTime @default(now())
+
+  questions Question[]
+  rooms     GameRoom[]
+}
+
+model Question {
+  id        String   @id @default(cuid())
+  bankId    String
+  title     String
+  titleEn   String?  // English title for i18n
+  options   Json?    // ["A", "B", "C"] or null for free text
+  optionsEn Json?    // English options for i18n
+  sortOrder Int      @default(0)
+
+  bank         QuestionBank @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  answers      Answer[]
+  truthAnswers TruthAnswer[]
+}
+
+model Answer {
+  id         String   @id @default(cuid())
+  roomId     String
+  userId     String
+  questionId String
+  content    String   // option key or free text
+  isPublic   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  room     GameRoom  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question Question  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId, questionId])
+}
+
+model TruthAnswer {
+  id         String   @id @default(cuid())
+  userId     String
+  questionId String
+  content    String
+  isPublic   Boolean  @default(false)
+  roomId     String?
+  createdAt  DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+}
+
+model Whisper {
+  id         String   @id @default(cuid())
+  senderId   String
+  receiverId String?
+  roomId     String?
+  content    String
+  isGlobal   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  sender   User     @relation("WhisperSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User?    @relation("WhisperReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
+  room     GameRoom? @relation(fields: [roomId], references: [id], onDelete: SetNull)
+}
